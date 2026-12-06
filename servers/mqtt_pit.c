@@ -909,7 +909,13 @@ int main(int argc, char* argv[]) {
                 for (uint32_t i = 0; i < packetCount; i++) {
                     uint32_t packetLength = packetLengths[i];
                     uint32_t packetStart = packetStarts[i];
-                    uint32_t packetEnd = packetStart + packetLength;
+                    // packetLength covers the whole packet (fixed header + varint
+                    // + remaining length), while packetStart already points past
+                    // that header. Adding the two counted the header twice and
+                    // put packetEnd up to 5 bytes past the received data, and
+                    // past client->buffer itself. processedPackets is this
+                    // packet's own start offset, so this is its real end.
+                    uint32_t packetEnd = processedPackets + packetLength;
 
                     if (packetLength == 0 || processedPackets + packetLength > client->bytesWrittenToBuffer) {
                         // syslog(LOG_INFO, "Incomplete packet");
