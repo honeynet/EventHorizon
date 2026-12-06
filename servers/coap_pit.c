@@ -243,7 +243,10 @@ int main(int argc, char* argv[]) {
         if (pollFd.revents & POLLIN) {
             struct sockaddr_in clientAddr;
             socklen_t addrLen = sizeof(clientAddr);
-            char buffer[1024];
+            // Unsigned: plain char is signed on most targets, which
+            // sign-extends every received byte >= 0x80 when it is promoted to
+            // int for arithmetic or printf.
+            uint8_t buffer[1024];
 
             int len = recvfrom(sockFd, buffer, MAX_BUF_LEN, 0, (struct sockaddr *)&clientAddr, &addrLen);
             if(len < 4) {
