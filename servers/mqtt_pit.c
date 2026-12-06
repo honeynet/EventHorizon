@@ -854,6 +854,10 @@ int main(int argc, char* argv[]) {
                 newClient->timeOfConnection = now;
                 newClient->lastPubrelMs = now;
                 newClient->keepAlive = 0; // Initial value. Will be updated after connect
+                // readConnreq() is the only writer of ->version, so a client that
+                // sends SUBSCRIBE/PUBLISH/UNSUBSCRIBE before CONNECT would
+                // otherwise make the parsers branch on uninitialised heap memory.
+                newClient->version = V311;
                 memset(newClient->buffer, 0, sizeof(newClient->buffer)); // Maybe not necessary
                 // ev.events = EPOLLIN | EPOLLET;
                 // ev.data.fd = clientFd;
