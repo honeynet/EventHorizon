@@ -889,6 +889,15 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
 
+                if (bytesRead == 0) {
+                    // The peer sent FIN. The fd is registered level-triggered
+                    // (EPOLLIN), so it stays permanently ready and read() keeps
+                    // returning 0: without this branch the event loop spins at
+                    // 100% CPU forever and the client is never reclaimed.
+                    disconnectClient(client, epollfd, now);
+                    continue;
+                }
+
                 client->bytesWrittenToBuffer += bytesRead;
 
                 if (client->bytesWrittenToBuffer >= sizeof(client->buffer)) {
