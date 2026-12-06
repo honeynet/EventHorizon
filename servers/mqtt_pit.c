@@ -91,21 +91,29 @@ uint8_t readConnreq(uint8_t* buffer, uint32_t packetEnd, uint32_t offset, struct
         return 0x80; // Unspecified error
     } 
 
-    uint16_t protocolName = (buffer[offset] << 8) | buffer[offset + 1];
+    // Length of the protocol name that follows. Check it against the bytes we
+    // actually received before comparing, and compare only within them: a
+    // fixed 4- or 6-byte memcmp here reads past the packet when a client
+    // truncates the request right after this length field.
+    uint16_t protocolNameLength = (buffer[offset] << 8) | buffer[offset + 1];
     offset += 2;
 
-    bool isV31 = memcmp(&buffer[offset], "MQIsdp", 6) == 0 ? true : false;
-    if (memcmp(&buffer[offset], "MQTT", 4) != 0 && !isV31){
+    if (protocolNameLength > packetEnd - offset) {
+        fprintf(stderr, "CONNECT protocol name length %u exceeds packet", protocolNameLength);
+        return 0x80; // Unspecified error
+    }
+
+    bool isV31 = protocolNameLength == 6 && memcmp(&buffer[offset], "MQIsdp", 6) == 0;
+    bool isV311OrLater = protocolNameLength == 4 && memcmp(&buffer[offset], "MQTT", 4) == 0;
+    if (!isV31 && !isV311OrLater){
         char wrong[7] = {0};
-        memcpy(wrong, &buffer[offset], protocolName < 7 ? protocolName : 4);
+        uint16_t wrongLength = protocolNameLength < sizeof(wrong) - 1
+                             ? protocolNameLength : sizeof(wrong) - 1;
+        memcpy(wrong, &buffer[offset], wrongLength);
         fprintf(stderr, "Malformed CONNECT request. Expected \"MQTT\" or \"MQIsdp\" but got \"%s\"", wrong);
         return 0x01; // Unacceptable protocol version
-    } 
-    if(isV31) {
-        offset += 6;
-    } else {
-        offset += 4;
     }
+    offset += protocolNameLength;
 
     // Protocol Version
     if (offset >= packetEnd) {
@@ -846,6 +854,10 @@ int main(int argc, char* argv[]) {
                 newClient->timeOfConnection = now;
                 newClient->lastPubrelMs = now;
                 newClient->keepAlive = 0; // Initial value. Will be updated after connect
+                // readConnreq() is the only writer of ->version, so a client that
+                // sends SUBSCRIBE/PUBLISH/UNSUBSCRIBE before CONNECT would
+                // otherwise make the parsers branch on uninitialised heap memory.
+                newClient->version = V311;
                 memset(newClient->buffer, 0, sizeof(newClient->buffer)); // Maybe not necessary
                 // ev.events = EPOLLIN | EPOLLET;
                 // ev.data.fd = clientFd;
@@ -909,7 +921,13 @@ int main(int argc, char* argv[]) {
                 for (uint32_t i = 0; i < packetCount; i++) {
                     uint32_t packetLength = packetLengths[i];
                     uint32_t packetStart = packetStarts[i];
-                    uint32_t packetEnd = packetStart + packetLength;
+                    // packetLength covers the whole packet (fixed header + varint
+                    // + remaining length), while packetStart already points past
+                    // that header. Adding the two counted the header twice and
+                    // put packetEnd up to 5 bytes past the received data, and
+                    // past client->buffer itself. processedPackets is this
+                    // packet's own start offset, so this is its real end.
+                    uint32_t packetEnd = processedPackets + packetLength;
 
                     if (packetLength == 0 || processedPackets + packetLength > client->bytesWrittenToBuffer) {
                         // syslog(LOG_INFO, "Incomplete packet");
