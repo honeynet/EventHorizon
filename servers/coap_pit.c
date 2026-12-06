@@ -243,7 +243,10 @@ int main(int argc, char* argv[]) {
         if (pollFd.revents & POLLIN) {
             struct sockaddr_in clientAddr;
             socklen_t addrLen = sizeof(clientAddr);
-            char buffer[1024];
+            // Unsigned: plain char is signed on most targets, which
+            // sign-extends every received byte >= 0x80 when it is promoted to
+            // int for arithmetic or printf.
+            uint8_t buffer[1024];
 
             int len = recvfrom(sockFd, buffer, MAX_BUF_LEN, 0, (struct sockaddr *)&clientAddr, &addrLen);
             if(len < 4) {
@@ -270,16 +273,9 @@ int main(int argc, char* argv[]) {
             printf("  Code    : 0x%02X (Class: %u, Detail: %u)\n", code, class, detail);
             printf("  Msg ID  : %u\n", msgId);
             
-            // Token (if any)
-            printf("  Token   : ");
-            for (int i = 0; i < tkl; i++) {
-                printf("%02X ", buffer[4 + i]);
-            }
-            if (tkl == 0) {
-                printf("(none)");
-            }
-            printf("\n");
-
+            // Validate the token length against the bytes actually received
+            // before touching the token. TKL is a 4-bit field, so a client can
+            // claim up to 15 bytes in a datagram that carries none.
             if (tkl > 8 || len < 4 + tkl) {
                 // Malformed request. Send 4.00 Bad Request
                 uint8_t response[4];
@@ -300,6 +296,16 @@ int main(int argc, char* argv[]) {
             } else if (tkl > 0) {
                 memcpy(token, &buffer[4], tkl);
             }
+
+            // Token (if any) -- safe now that tkl is known to fit in the datagram
+            printf("  Token   : ");
+            for (int i = 0; i < tkl; i++) {
+                printf("%02X ", buffer[4 + i]);
+            }
+            if (tkl == 0) {
+                printf("(none)");
+            }
+            printf("\n");
 
             // TODO: Ignore extended methods (send "method not allowed" response)
             // TODO: Handle requests while the client is still receiving blocks. 
