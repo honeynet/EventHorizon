@@ -286,7 +286,7 @@ void *httpServer(void *arg) {
             memset(buffer, 0, 1024);
             read(clientFd, buffer, 1024-1);
             char method[20], url[128];
-            sscanf(buffer, "%19s %255s", method, url);
+            sscanf(buffer, "%19s %127s", method, url);
 
             if (strcmp(url, "/hue-device.xml") == 0 && strcmp(method, "GET") == 0) {
                 // statsUpnp.totalXmlRequests += 1;
